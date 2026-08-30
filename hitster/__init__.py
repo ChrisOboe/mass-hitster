@@ -46,6 +46,8 @@ CONF_PROVIDER_INSTANCE = "provider_instance"
 
 # Name of the bundled QR-code -> {provider-domain: track-id} mapping file.
 MAPPING_FILE = "mapping.json"
+# Bundled logo image, served on /hitster/logo.png.
+LOGO_FILE = "hitster-logo-small.png"
 
 SUPPORTED_FEATURES: set[ProviderFeature] = set()
 
@@ -54,53 +56,33 @@ _SCAN_PAGE_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hitster scan</title>
+<title>Hitster</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 480px; margin: 0 auto; padding: 16px; }
-  video { width: 100%; border-radius: 12px; background: #000; }
-  #status { margin-top: 12px; white-space: pre-wrap; }
-  .err { color: #b00020; }
+  html, body { margin: 0; height: 100%; background: #000; }
+  body { display: flex; flex-direction: column; align-items: center; }
+  img.logo { width: 180px; max-width: 55%; margin: 22px 0 14px; }
+  video { width: 100%; max-width: 480px; }
 </style>
 </head>
 <body>
-<h1>Hitster</h1>
-<p>Point the camera at a QR code. The matching song plays once. When the code changes, the new song plays.</p>
+  <img class="logo" alt="Hitster" src="/hitster/logo.png">
 <video id="video" playsinline muted autoplay></video>
-<div id="status">Starting camera…</div>
 <script>
-const status = document.getElementById('status');
 const video = document.getElementById('video');
 let lastSeen = null;
 
-function setStatus(msg, isErr) {
-  status.textContent = msg;
-  status.className = isErr ? 'err' : '';
-}
-
 async function play(payload) {
   try {
-    const res = await fetch('/hitster/scan', {
+    await fetch('/hitster/scan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ payload: payload }),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-    if (data.ignored) { setStatus('Ignored: ' + payload); return; }
-    setStatus('Playing: ' + (data.name || payload));
-  } catch (e) {
-    // Unknown/invalid code: keep the current song playing, keep scanning.
-    setStatus(e && (e.message || e), true);
-  }
+  } catch (e) { /* silent */ }
 }
 
 async function start() {
-  if (!('BarcodeDetector' in window)) {
-    setStatus('This browser has no QR decoder. Open this page in Chrome/Edge.', true);
-    return;
-  }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setStatus('Camera unavailable. Requires HTTPS or localhost.', true);
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
     return;
   }
   try {
@@ -110,7 +92,6 @@ async function start() {
     });
     video.srcObject = stream;
     await video.play();
-    setStatus('Scanning…');
     const detector = new BarcodeDetector({ formats: ['qr_code'] });
     const scan = async () => {
       if (video.readyState >= 2) {
@@ -122,7 +103,6 @@ async function start() {
             // leaves the current song untouched.
             if (payload && payload !== lastSeen) {
               lastSeen = payload;
-              setStatus('Detected: ' + payload);
               play(payload);
             }
           }
@@ -131,9 +111,7 @@ async function start() {
       requestAnimationFrame(scan);
     };
     requestAnimationFrame(scan);
-  } catch (e) {
-    setStatus('Camera unavailable: ' + (e && e.message || e), true);
-  }
+  } catch (e) { /* silent */ }
 }
 
 start();
@@ -219,7 +197,17 @@ class HitsterPlugin(PluginProvider):
         )
         self._unregister_handles.append(
             self.mass.webserver.register_dynamic_route(
+                "/hitster", self._redirect_scan_page, method="GET"
+            )
+        )
+        self._unregister_handles.append(
+            self.mass.webserver.register_dynamic_route(
                 "/hitster/scan", self._handle_scan, method="POST"
+            )
+        )
+        self._unregister_handles.append(
+            self.mass.webserver.register_dynamic_route(
+                "/hitster/logo.png", self._serve_logo, method="GET"
             )
         )
 
@@ -237,6 +225,14 @@ class HitsterPlugin(PluginProvider):
     async def _serve_scan_page(self, request: web.Request) -> web.Response:
         """Serve the self-contained scan page."""
         return web.Response(text=_SCAN_PAGE_HTML, content_type="text/html")
+
+    async def _redirect_scan_page(self, request: web.Request) -> web.Response:
+        """Redirect the no-slash URL to the canonical page URL."""
+        return web.HTTPFound("/hitster/")
+
+    async def _serve_logo(self, request: web.Request) -> web.Response:
+        """Serve the bundled logo image."""
+        return web.FileResponse(Path(__file__).parent / LOGO_FILE)
 
     async def _handle_scan(self, request: web.Request) -> web.Response:
         """Handle a POST from the scan page with the scanned QR code."""
