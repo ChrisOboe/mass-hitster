@@ -1,0 +1,6 @@
+result
+.direnv
+__pycache__/
+*.pyc
+scripts/convert_mapping.py
+hitster-*.json

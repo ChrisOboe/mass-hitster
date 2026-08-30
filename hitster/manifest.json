@@ -1,0 +1,13 @@
+{
+  "type": "plugin",
+  "stage": "experimental",
+  "domain": "hitster",
+  "name": "Hitster",
+  "description": "Scan QR codes to play the matching song exactly once on a chosen player.",
+  "codeowners": ["@chris"],
+  "requirements": [],
+  "documentation": "",
+  "multi_instance": false,
+  "builtin": false,
+  "icon": "qrcode-scan"
+}
